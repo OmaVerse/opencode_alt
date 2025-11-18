@@ -83,6 +83,168 @@ export const ReadTool = Tool.define("read", {
       throw new Error(`File not found: ${filepath}`)
     }
 
+    const ext = path.extname(filepath).toLowerCase()
+
+    // Handle CSV files (plain text, should work)
+    if (ext === ".csv") {
+      const limit = params.limit ?? DEFAULT_READ_LIMIT
+      const offset = params.offset || 0
+      const text = await file.text()
+      const lines = text.split("\n")
+      const raw = lines.slice(offset, offset + limit).map((line) => {
+        return line.length > MAX_LINE_LENGTH ? line.substring(0, MAX_LINE_LENGTH) + "..." : line
+      })
+      const content = raw.map((line, index) => {
+        return `${(index + offset + 1).toString().padStart(5, "0")}| ${line}`
+      })
+      const preview = raw.slice(0, 20).join("\n")
+
+      let output = "<file>\n"
+      output += content.join("\n")
+
+      const totalLines = lines.length
+      const lastReadLine = offset + content.length
+      const hasMoreLines = totalLines > lastReadLine
+
+      if (hasMoreLines) {
+        output += `\n\n(File has more lines. Use 'offset' parameter to read beyond line ${lastReadLine})`
+      } else {
+        output += `\n\n(End of file - total ${totalLines} lines)`
+      }
+      output += "\n</file>"
+
+      LSP.touchFile(filepath, false)
+      FileTime.read(ctx.sessionID, filepath)
+
+      return {
+        title,
+        output,
+        metadata: {
+          preview,
+          fileType: "CSV",
+        },
+      }
+    }
+
+    // Handle Excel files
+    if (ext === ".xlsx" || ext === ".xls") {
+      try {
+        // Dynamic import to avoid requiring the package if not needed
+        const XLSX = await import("xlsx").catch(() => null)
+        if (!XLSX) {
+          throw new Error("xlsx package not found")
+        }
+        const buffer = await file.arrayBuffer()
+        const workbook = XLSX.read(buffer, { type: "array" })
+        const sheetName = workbook.SheetNames[0]
+        const worksheet = workbook.Sheets[sheetName]
+        const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" })
+
+        const limit = params.limit ?? DEFAULT_READ_LIMIT
+        const offset = params.offset || 0
+        const rows = jsonData.slice(offset, offset + limit) as any[][]
+
+        const content = rows.map((row, index) => {
+          const rowNum = (index + offset + 1).toString().padStart(5, "0")
+          const rowText = Array.isArray(row) ? row.map((cell) => String(cell || "")).join(",") : String(row || "")
+          const displayText = rowText.length > MAX_LINE_LENGTH ? rowText.substring(0, MAX_LINE_LENGTH) + "..." : rowText
+          return `${rowNum}| ${displayText}`
+        })
+
+        let output = `<file>\nExcel file: ${sheetName} (${workbook.SheetNames.length} sheet(s))\n`
+        output += content.join("\n")
+
+        const totalRows = jsonData.length
+        const lastReadRow = offset + rows.length
+        const hasMoreRows = totalRows > lastReadRow
+
+        if (hasMoreRows) {
+          output += `\n\n(File has more rows. Use 'offset' parameter to read beyond row ${lastReadRow})`
+        } else {
+          output += `\n\n(End of sheet - total ${totalRows} rows)`
+        }
+        if (workbook.SheetNames.length > 1) {
+          output += `\n\n(Other sheets: ${workbook.SheetNames.slice(1).join(", ")})`
+        }
+        output += "\n</file>"
+
+        FileTime.read(ctx.sessionID, filepath)
+
+        return {
+          title,
+          output,
+          metadata: {
+            preview: content.slice(0, 20).join("\n"),
+            fileType: "Excel",
+            sheetName,
+            totalSheets: workbook.SheetNames.length,
+            totalRows,
+          },
+        }
+      } catch (error) {
+        throw new Error(
+          `Failed to read Excel file: ${filepath}. The 'xlsx' package may not be installed. Install it with: bun add xlsx`,
+        )
+      }
+    }
+
+    // Handle PDF files
+    if (ext === ".pdf") {
+      try {
+        // Dynamic import to avoid requiring the package if not needed
+        const pdfParse = await import("pdf-parse").catch(() => null)
+        if (!pdfParse) {
+          throw new Error("pdf-parse package not found")
+        }
+        const buffer = await file.arrayBuffer()
+        const data = await pdfParse.default(Buffer.from(buffer))
+
+        const text = data.text
+        const lines = text.split("\n").filter((line) => line.trim().length > 0)
+
+        const limit = params.limit ?? DEFAULT_READ_LIMIT
+        const offset = params.offset || 0
+        const raw = lines.slice(offset, offset + limit).map((line) => {
+          return line.length > MAX_LINE_LENGTH ? line.substring(0, MAX_LINE_LENGTH) + "..." : line
+        })
+        const content = raw.map((line, index) => {
+          return `${(index + offset + 1).toString().padStart(5, "0")}| ${line}`
+        })
+        const preview = raw.slice(0, 20).join("\n")
+
+        let output = `<file>\nPDF: ${data.info?.Title || "Untitled"} (${data.numpages} pages)\n`
+        output += content.join("\n")
+
+        const totalLines = lines.length
+        const lastReadLine = offset + content.length
+        const hasMoreLines = totalLines > lastReadLine
+
+        if (hasMoreLines) {
+          output += `\n\n(File has more lines. Use 'offset' parameter to read beyond line ${lastReadLine})`
+        } else {
+          output += `\n\n(End of file - total ${totalLines} lines, ${data.numpages} pages)`
+        }
+        output += "\n</file>"
+
+        FileTime.read(ctx.sessionID, filepath)
+
+        return {
+          title,
+          output,
+          metadata: {
+            preview,
+            fileType: "PDF",
+            pages: data.numpages,
+            title: data.info?.Title,
+          },
+        }
+      } catch (error) {
+        throw new Error(
+          `Failed to read PDF file: ${filepath}. The 'pdf-parse' package may not be installed. Install it with: bun add pdf-parse`,
+        )
+      }
+    }
+
     const isImage = isImageFile(filepath)
     const supportsImages = await (async () => {
       if (!ctx.extra?.["providerID"] || !ctx.extra?.["modelID"]) return false
@@ -103,6 +265,7 @@ export const ReadTool = Tool.define("read", {
         output: msg,
         metadata: {
           preview: msg,
+          fileType: "image",
         },
         attachments: [
           {
@@ -154,6 +317,7 @@ export const ReadTool = Tool.define("read", {
       output,
       metadata: {
         preview,
+        fileType: "text",
       },
     }
   },
@@ -181,6 +345,7 @@ function isImageFile(filePath: string): string | false {
 async function isBinaryFile(filepath: string, file: Bun.BunFile): Promise<boolean> {
   const ext = path.extname(filepath).toLowerCase()
   // binary check for common non-text extensions
+  // Note: CSV, XLSX, XLS, PDF are now handled separately above
   switch (ext) {
     case ".zip":
     case ".tar":
@@ -194,8 +359,6 @@ async function isBinaryFile(filepath: string, file: Bun.BunFile): Promise<boolea
     case ".7z":
     case ".doc":
     case ".docx":
-    case ".xls":
-    case ".xlsx":
     case ".ppt":
     case ".pptx":
     case ".odt":
@@ -211,6 +374,12 @@ async function isBinaryFile(filepath: string, file: Bun.BunFile): Promise<boolea
     case ".pyc":
     case ".pyo":
       return true
+    case ".csv":
+    case ".xlsx":
+    case ".xls":
+    case ".pdf":
+      // These are now handled above, shouldn't reach here
+      return false
     default:
       break
   }
