@@ -21,6 +21,7 @@ export namespace Agent {
         edit: Config.Permission,
         bash: z.record(z.string(), Config.Permission),
         webfetch: Config.Permission.optional(),
+        browsertest: Config.Permission.optional(),
         doom_loop: Config.Permission.optional(),
         external_directory: Config.Permission.optional(),
       }),
@@ -48,6 +49,7 @@ export namespace Agent {
         "*": "allow",
       },
       webfetch: "allow",
+      browsertest: "allow",
       doom_loop: "ask",
       external_directory: "ask",
     }

@@ -20,6 +20,7 @@ import z from "zod"
 import { Plugin } from "../plugin"
 import { WebSearchTool } from "./websearch"
 import { CodeSearchTool } from "./codesearch"
+import { BrowserTestTool } from "./browsertest"
 import { Flag } from "@/flag/flag"
 
 export namespace ToolRegistry {
@@ -95,6 +96,7 @@ export namespace ToolRegistry {
       WriteTool,
       TaskTool,
       WebFetchTool,
+      BrowserTestTool,
       TodoWriteTool,
       TodoReadTool,
       ...(config.experimental?.batch_tool === true ? [BatchTool] : []),
@@ -134,6 +136,9 @@ export namespace ToolRegistry {
     }
     if (agent.permission.webfetch === "deny") {
       result["webfetch"] = false
+    }
+    if (agent.permission.browsertest === "deny") {
+      result["browsertest"] = false
     }
 
     return result

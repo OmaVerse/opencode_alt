@@ -1,0 +1,30 @@
+- AI-driven browser testing tool for automated web testing
+- Navigates to URLs and performs a sequence of actions
+- Supports clicking, typing, waiting, screenshots, content extraction, and JavaScript evaluation
+- Can test user flows, verify UI elements, and validate web functionality
+- Use this tool when you need to test browser interactions, verify web pages, or automate browser workflows
+
+Usage notes:
+  - The URL must be a fully-formed valid URL starting with http:// or https://
+  - Actions are performed sequentially in the order provided
+  - IMPORTANT: Avoid using screenshot actions when the model needs to continue processing results. Screenshots create large data URLs that can cause errors. Use extract actions instead to get text content for the model.
+  - Screenshots are attached as file attachments for UI viewing only - do NOT use them when you need the model to process or analyze content
+  - The tool runs in headless mode by default (set headless: false to see the browser)
+  - Each action can have its own timeout, or use the global timeout
+  - Supports common browser automation actions: click, type, wait, screenshot, extract, evaluate, navigate, scroll
+  - Use selectors to target specific elements on the page
+  - Can extract text content or HTML from elements (RECOMMENDED for getting content for the model)
+  - Can evaluate custom JavaScript code in the browser context
+  - Results include a summary of all actions performed
+  - Best practice: Use extract action to get text content instead of screenshots when the model needs to work with the results
+
+Action types:
+  - click: Click on an element (requires selector)
+  - type: Type text into an input field (requires selector and text)
+  - wait: Wait for a selector, text, or timeout (requires selector, text, or timeout)
+  - screenshot: Take a full-page screenshot
+  - extract: Extract text or HTML from an element (requires selector)
+  - evaluate: Run JavaScript code in the browser context (requires code)
+  - navigate: Navigate to a different URL (requires text as URL)
+  - scroll: Scroll to an element or to the bottom of the page (optional selector)
+
