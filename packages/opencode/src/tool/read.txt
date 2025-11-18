@@ -1,6 +1,13 @@
 Reads a file from the local filesystem. You can access any file directly by using this tool.
 Assume this tool is able to read all files on the machine. If the User provides a path to a file assume that path is valid. It is okay to read a file that does not exist; an error will be returned.
 
+Supported file types:
+- Text files: .txt, .md, .json, .js, .ts, .py, etc. (any plain text file)
+- CSV files: .csv (comma-separated values, read as text)
+- Excel files: .xlsx, .xls (requires 'xlsx' package - install with: bun add xlsx)
+- PDF files: .pdf (requires 'pdf-parse' package - install with: bun add pdf-parse)
+- Image files: .jpg, .jpeg, .png, .gif, .bmp, .webp (attached as image for vision-capable models)
+
 Usage:
 - The filePath parameter must be an absolute path, not a relative path
 - By default, it reads up to 2000 lines starting from the beginning of the file
@@ -9,4 +16,15 @@ Usage:
 - Results are returned using cat -n format, with line numbers starting at 1
 - You have the capability to call multiple tools in a single response. It is always better to speculatively read multiple files as a batch that are potentially useful.
 - If you read a file that exists but has empty contents you will receive a system reminder warning in place of file contents.
-- You can read image files using this tool.
+
+For Excel files:
+- Reads the first sheet by default
+- Converts rows to comma-separated format for display
+- Shows sheet name and total number of sheets
+- Use offset/limit to read specific rows
+
+For PDF files:
+- Extracts text content from all pages
+- Shows page count and document title if available
+- Text is extracted and displayed line by line
+- Use offset/limit to read specific sections
