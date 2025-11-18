@@ -13,16 +13,36 @@ import { Permission } from "../permission"
 import { Agent } from "@/agent/agent"
 import { iife } from "@/util/iife"
 
+type ReadMetadata = {
+  preview: string
+  fileType: string
+  sheetName?: string
+  totalSheets?: number
+  totalRows?: number
+  pages?: number
+  title?: string
+}
+
+type PdfParseResult = {
+  text?: string
+  info?: { Title?: string }
+  numpages?: number
+}
+
+type PdfParseFn = (buffer: Buffer) => Promise<PdfParseResult>
+
 const DEFAULT_READ_LIMIT = 2000
 const MAX_LINE_LENGTH = 2000
 
-export const ReadTool = Tool.define("read", {
+const parameters = z.object({
+  filePath: z.string().describe("The path to the file to read"),
+  offset: z.coerce.number().describe("The line number to start reading from (0-based)").optional(),
+  limit: z.coerce.number().describe("The number of lines to read (defaults to 2000)").optional(),
+})
+
+export const ReadTool = Tool.define<typeof parameters, ReadMetadata>("read", {
   description: DESCRIPTION,
-  parameters: z.object({
-    filePath: z.string().describe("The path to the file to read"),
-    offset: z.coerce.number().describe("The line number to start reading from (0-based)").optional(),
-    limit: z.coerce.number().describe("The number of lines to read (defaults to 2000)").optional(),
-  }),
+  parameters,
   async execute(params, ctx) {
     let filepath = params.filePath
     if (!path.isAbsolute(filepath)) {
@@ -192,14 +212,22 @@ export const ReadTool = Tool.define("read", {
     if (ext === ".pdf") {
       try {
         // Dynamic import to avoid requiring the package if not needed
-        const pdfParse = await import("pdf-parse").catch(() => null)
-        if (!pdfParse) {
+        const pdfParseModule = (await import("pdf-parse").catch(() => null)) as
+          | PdfParseFn
+          | { default?: PdfParseFn }
+          | null
+        if (!pdfParseModule) {
           throw new Error("pdf-parse package not found")
         }
-        const buffer = await file.arrayBuffer()
-        const data = await pdfParse.default(Buffer.from(buffer))
+        const pdfParseFn: PdfParseFn =
+          typeof pdfParseModule === "function"
+            ? pdfParseModule
+            : pdfParseModule.default ?? (() => Promise.reject(new Error("Invalid pdf-parse export")))
 
-        const text = data.text
+        const buffer = await file.arrayBuffer()
+        const data = await pdfParseFn(Buffer.from(buffer))
+
+        const text = typeof data.text === "string" ? data.text : ""
         const lines = text.split("\n").filter((line) => line.trim().length > 0)
 
         const limit = params.limit ?? DEFAULT_READ_LIMIT

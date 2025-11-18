@@ -10,6 +10,7 @@ import { Identifier } from "../id/id"
 const log = Log.create({ service: "browsertest-tool" })
 const DEFAULT_TIMEOUT = 30 * 1000 // 30 seconds
 const MAX_TIMEOUT = 5 * 60 * 1000 // 5 minutes
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export const BrowserTestTool = Tool.define("browsertest", {
   description: DESCRIPTION,
@@ -154,17 +155,15 @@ export const BrowserTestTool = Tool.define("browsertest", {
                 )
                 results.push(`Waited for text: "${action.text}"`)
               } else {
-                await page.waitForTimeout(actionTimeout)
+                await delay(actionTimeout)
                 results.push(`Waited for ${actionTimeout}ms`)
               }
               break
             }
 
             case "screenshot": {
-              const screenshot = await page.screenshot({
-                type: "png",
-                fullPage: true,
-              })
+              const screenshot = await page.screenshot()
+              const screenshotBuffer = typeof screenshot === "string" ? Buffer.from(screenshot, "base64") : screenshot
               const timestamp = Date.now()
               const filename = `screenshot-${timestamp}.png`
               const filePart: MessageV2.FilePart = {
@@ -173,7 +172,7 @@ export const BrowserTestTool = Tool.define("browsertest", {
                 messageID: ctx.messageID,
                 type: "file",
                 mime: "image/png",
-                url: `data:image/png;base64,${screenshot.toString("base64")}`,
+                url: `data:image/png;base64,${screenshotBuffer.toString("base64")}`,
               }
               attachments.push(filePart)
               results.push(`Screenshot captured: ${filename} (available as attachment)`)
@@ -231,7 +230,7 @@ export const BrowserTestTool = Tool.define("browsertest", {
                 })
                 results.push("Scrolled to bottom of page")
               }
-              await page.waitForTimeout(500)
+              await delay(500)
               break
             }
           }
@@ -249,7 +248,6 @@ export const BrowserTestTool = Tool.define("browsertest", {
 
       const finalUrl = page.url()
       const title = await page.title()
-      const pageContent = await page.content()
 
       results.push(`\nFinal URL: ${finalUrl}`)
       results.push(`Page title: ${title}`)
