@@ -40,12 +40,16 @@ export const BrowserTestTool = Tool.define("browsertest", {
     timeout: z.number().optional().describe("Overall timeout in milliseconds (max 300000)"),
   }),
   async execute(params, ctx) {
+    log.info("browsertest tool execution started", { url: params.url, actionsCount: params.actions.length })
+    
     if (!params.url.startsWith("http://") && !params.url.startsWith("https://")) {
       throw new Error("URL must start with http:// or https://")
     }
 
+    log.info("checking permissions")
     const cfg = await Config.get()
     if (cfg.permission?.browsertest === "ask") {
+      log.info("permission check required, asking user")
       await Permission.ask({
         type: "browsertest",
         sessionID: ctx.sessionID,
@@ -57,26 +61,32 @@ export const BrowserTestTool = Tool.define("browsertest", {
           actions: params.actions,
         },
       })
+      log.info("permission granted")
     }
 
     const timeout = Math.min(params.timeout ?? DEFAULT_TIMEOUT, MAX_TIMEOUT)
     const headless = params.headless ?? true
+    log.info("importing puppeteer", { timeout, headless })
 
     let puppeteer: typeof import("puppeteer")
     try {
       puppeteer = await import("puppeteer")
+      log.info("puppeteer imported successfully")
     } catch (error) {
+      log.error("puppeteer import failed", { error })
       throw new Error(
         "Puppeteer is not installed. Please install it with: bun add puppeteer",
       )
     }
 
+    log.info("launching browser")
     let browser
     try {
       browser = await puppeteer.launch({
         headless,
         args: ["--no-sandbox", "--disable-setuid-sandbox"],
       })
+      log.info("browser launched successfully")
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error)
       if (
@@ -96,9 +106,18 @@ export const BrowserTestTool = Tool.define("browsertest", {
     const attachments: MessageV2.FilePart[] = []
 
     try {
+      log.info("creating new page")
       const page = await browser.newPage()
+      log.info("page created")
+
+      // Auto-dismiss dialogs (alerts, confirms, prompts) to prevent blocking
+      page.on("dialog", async (dialog) => {
+        log.info("dialog detected, auto-dismissing", { type: dialog.type(), message: dialog.message() })
+        await dialog.dismiss()
+      })
 
       if (params.viewport) {
+        log.info("setting viewport", { viewport: params.viewport })
         await page.setViewport({
           width: params.viewport.width ?? 1280,
           height: params.viewport.height ?? 720,
@@ -108,15 +127,21 @@ export const BrowserTestTool = Tool.define("browsertest", {
       page.setDefaultTimeout(timeout)
       page.setDefaultNavigationTimeout(timeout)
 
+      log.info("navigating to URL", { url: params.url })
       await page.goto(params.url, {
         waitUntil: "networkidle2",
         timeout,
       })
+      log.info("navigation completed")
 
       results.push(`Navigated to ${params.url}`)
 
-      for (const action of params.actions) {
+      log.info("starting actions loop", { totalActions: params.actions.length })
+      for (let i = 0; i < params.actions.length; i++) {
+        const action = params.actions[i]
         const actionTimeout = action.timeout ?? timeout
+
+        log.info("executing action", { index: i + 1, total: params.actions.length, type: action.type, selector: action.selector, text: action.text })
 
         try {
           switch (action.type) {
@@ -124,8 +149,11 @@ export const BrowserTestTool = Tool.define("browsertest", {
               if (!action.selector) {
                 throw new Error("Selector is required for click action")
               }
+              log.info("waiting for selector before click", { selector: action.selector })
               await page.waitForSelector(action.selector, { timeout: actionTimeout })
+              log.info("selector found, clicking", { selector: action.selector })
               await page.click(action.selector)
+              log.info("click completed", { selector: action.selector })
               results.push(`Clicked element: ${action.selector}`)
               break
             }
@@ -137,25 +165,34 @@ export const BrowserTestTool = Tool.define("browsertest", {
               if (!action.text) {
                 throw new Error("Text is required for type action")
               }
+              log.info("waiting for selector before type", { selector: action.selector })
               await page.waitForSelector(action.selector, { timeout: actionTimeout })
+              log.info("selector found, typing", { selector: action.selector, textLength: action.text.length })
               await page.type(action.selector, action.text, { delay: 50 })
+              log.info("typing completed", { selector: action.selector })
               results.push(`Typed "${action.text}" into ${action.selector}`)
               break
             }
 
             case "wait": {
               if (action.selector) {
+                log.info("waiting for selector", { selector: action.selector })
                 await page.waitForSelector(action.selector, { timeout: actionTimeout })
+                log.info("selector found", { selector: action.selector })
                 results.push(`Waited for selector: ${action.selector}`)
               } else if (action.text) {
+                log.info("waiting for text", { text: action.text })
                 await page.waitForFunction(
                   (text) => document.body.innerText.includes(text),
                   { timeout: actionTimeout },
                   action.text,
                 )
+                log.info("text found", { text: action.text })
                 results.push(`Waited for text: "${action.text}"`)
               } else {
+                log.info("waiting for timeout", { timeout: actionTimeout })
                 await delay(actionTimeout)
+                log.info("timeout wait completed")
                 results.push(`Waited for ${actionTimeout}ms`)
               }
               break
@@ -196,9 +233,11 @@ export const BrowserTestTool = Tool.define("browsertest", {
               if (!action.code) {
                 throw new Error("Code is required for evaluate action")
               }
+              log.info("evaluating code", { codeLength: action.code.length })
               const result = await page.evaluate((code) => {
                 return eval(code)
               }, action.code)
+              log.info("code evaluation completed", { resultType: typeof result })
               results.push(`Evaluated code, result: ${JSON.stringify(result).substring(0, 200)}`)
               break
             }
@@ -207,10 +246,12 @@ export const BrowserTestTool = Tool.define("browsertest", {
               if (!action.text) {
                 throw new Error("URL is required for navigate action")
               }
+              log.info("navigating to URL", { url: action.text })
               await page.goto(action.text, {
                 waitUntil: "networkidle2",
                 timeout: actionTimeout,
               })
+              log.info("navigation completed", { url: action.text })
               results.push(`Navigated to ${action.text}`)
               break
             }
@@ -234,18 +275,21 @@ export const BrowserTestTool = Tool.define("browsertest", {
               break
             }
           }
+          log.info("action completed successfully", { index: i + 1, type: action.type })
         } catch (error) {
           const errorMsg = error instanceof Error ? error.message : String(error)
+          log.error("Browser action failed", { action, error: errorMsg, index: i + 1 })
           results.push(`Action ${action.type} failed: ${errorMsg}`)
-          log.error("Browser action failed", { action, error: errorMsg })
         }
 
         if (ctx.abort.aborted) {
+          log.info("test aborted by user")
           results.push("Test aborted by user")
           break
         }
       }
 
+      log.info("all actions completed, gathering final page info")
       const finalUrl = page.url()
       const title = await page.title()
 
@@ -256,6 +300,7 @@ export const BrowserTestTool = Tool.define("browsertest", {
         results.push(`\nNote: ${attachments.length} screenshot(s) captured and attached. Screenshots are available as file attachments in the response.`)
       }
 
+      log.info("browsertest tool execution completed", { finalUrl, title, resultsCount: results.length })
       return {
         title: `Browser Test: ${params.url}`,
         metadata: {
@@ -269,7 +314,9 @@ export const BrowserTestTool = Tool.define("browsertest", {
         attachments: attachments.length > 0 ? attachments : undefined,
       }
     } finally {
+      log.info("closing browser")
       await browser.close()
+      log.info("browser closed")
     }
   },
 })
